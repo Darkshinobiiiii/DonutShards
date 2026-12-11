@@ -179,13 +179,14 @@ class LegacyDatabaseMigrationTest {
         }
 
         try (var connection = DriverManager.getConnection("jdbc:sqlite:" + file);
-             var statement = connection.createStatement()) {
-            statement.executeUpdate("INSERT INTO transactions VALUES("
-                    + "'tx-one','corr-one','" + regular + "',NULL,'REWARD',1250,0,1250,"
-                    + "'reward:test',1000,'test',NULL,'{}','key-one',0)");
-            statement.executeUpdate("INSERT INTO transactions VALUES("
-                    + "'tx-two','corr-two','" + rich + "',NULL,'REWARD',100,0,100,"
-                    + "'reward:test',1001,'test',NULL,'{}','key-two',1)");
+             var insert = connection.prepareStatement("""
+                     INSERT INTO transactions(
+                         id,correlation_id,player_uuid,related_uuid,type,amount,previous_balance,new_balance,
+                         source,created_at,server_id,administrator_uuid,metadata,idempotency_key,rolled_back
+                     ) VALUES(?,?,?,NULL,?,?,?,?,?,?,'test',NULL,'{}',?,?)
+                     """)) {
+            addTransaction(insert, regular, "key-one", 1250, 1000, 0);
+            addTransaction(insert, rich, "key-two", 100, 1001, 1);
         }
     }
 
@@ -197,6 +198,22 @@ class LegacyDatabaseMigrationTest {
         insert.setLong(4, earned);
         insert.setLong(5, spent);
         insert.setLong(6, version);
+        insert.executeUpdate();
+    }
+
+    private static void addTransaction(java.sql.PreparedStatement insert, UUID player, String idempotencyKey,
+                                       long amount, long createdAt, int rolledBack) throws Exception {
+        insert.setString(1, UUID.randomUUID().toString());
+        insert.setString(2, UUID.randomUUID().toString());
+        insert.setString(3, player.toString());
+        insert.setString(4, TransactionType.REWARD.name());
+        insert.setLong(5, amount);
+        insert.setLong(6, 0);
+        insert.setLong(7, amount);
+        insert.setString(8, "reward:test");
+        insert.setLong(9, createdAt);
+        insert.setString(10, idempotencyKey);
+        insert.setInt(11, rolledBack);
         insert.executeUpdate();
     }
 }
