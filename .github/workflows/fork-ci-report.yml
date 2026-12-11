@@ -1,0 +1,51 @@
+name: Fork CI failure report
+
+# Fork-only helper, not part of upstream. When the CI workflow fails, this posts the key error lines and the tail of
+# the failed job log on the pull request (or as a commit comment for a direct push). It exists so build and test
+# failures can be read and fixed without a local build environment. It never changes code and never fails the build.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+
+permissions:
+  actions: read
+  contents: write
+  pull-requests: write
+
+jobs:
+  report:
+    if: github.event.workflow_run.conclusion == 'failure'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Post failed log excerpt
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+          PR: ${{ github.event.workflow_run.pull_requests[0].number }}
+        run: |
+          set -uo pipefail
+          gh run view "$RUN_ID" -R "$REPO" --log-failed 2>&1 \
+            | sed -E 's/\x1b\[[0-9;]*[A-Za-z]//g' | grep -vE '^\s*$' > full.txt || true
+          grep -E 'error:|FAILED|Exception|Expecting|but was|Caused by|What went wrong' full.txt | head -n 60 > key.txt || true
+          tail -n 60 full.txt > tail.txt || true
+          {
+            echo "CI failed on \`${SHA:0:7}\` ([run]($GITHUB_SERVER_URL/$REPO/actions/runs/$RUN_ID))."
+            echo
+            echo "Key lines:"
+            echo '```'
+            cat key.txt
+            echo '```'
+            echo "Tail of the failed log:"
+            echo '```'
+            cat tail.txt
+            echo '```'
+          } > body.md
+          if [ -n "${PR:-}" ]; then
+            gh pr comment "$PR" -R "$REPO" --body-file body.md
+          else
+            gh api "repos/$REPO/commits/$SHA/comments" -F body=@body.md
+          fi
