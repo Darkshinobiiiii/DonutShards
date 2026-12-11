@@ -1,7 +1,7 @@
 # DonutShards — Fork Enhancement Instructions & Completion Checklist
 
-> Progress is tracked in this copy of the checklist. Last updated 2026-12-11 (Phase 1 complete, Phase 2 next).
-> Baseline and audit notes: [AUDIT.md](AUDIT.md). Build results: [BUILD_LOG.md](BUILD_LOG.md).
+> Progress is tracked in this copy of the checklist. Last updated 2026-12-11 (Phase 1 complete; Phase 2 design drafted, awaiting approval).
+> Baseline and audit notes: [AUDIT.md](AUDIT.md). Build results: [BUILD_LOG.md](BUILD_LOG.md). Phase 2 design: [DESIGN-multicurrency-data.md](DESIGN-multicurrency-data.md).
 
 ## Project goal
 
@@ -19,7 +19,7 @@ Your task is to improve the existing plugin carefully, in the right order, and k
 
 ## 1. Working rules
 
-- [ ] Inspect the complete upstream repository before changing code. *(Survey done, see AUDIT.md; classes not yet read are read when a phase touches them.)*
+- [ ] Inspect the complete upstream repository before changing code. *(Survey done, see AUDIT.md; classes not yet read are read when a phase touches them. The whole data layer has now been read.)*
 - [x] Confirm the current default branch, build system, Java version, supported server versions, licence and latest upstream commit.
 - [x] Create a real GitHub fork under my connected GitHub account. Keep the repository named **DonutShards**. If GitHub automatically names the fork differently because of a naming conflict, explain the situation before choosing an alternative.
 - [ ] Keep the original repository configured as the `upstream` remote and my fork as `origin`. *(GitHub records the fork relationship; the local remotes belong in your clone and will be documented in UPSTREAM_SYNC.md.)*
@@ -59,7 +59,7 @@ Follow these phases in order. Do not jump to optional features while an earlier 
 - [x] Identify which features already exist so they are extended rather than duplicated.
 - [x] Create the genuine GitHub fork named DonutShards. *(https://github.com/Darkshinobiiiii/DonutShards)*
 - [x] Record the upstream repository URL, branch and baseline commit SHA. *(`master`, `32d6321736d40da8988759f42fbd40aa0ae8ff05`)*
-- [x] Confirm that the unmodified fork builds successfully. *(CI #1 and Build #1 both succeeded on `cb5b6e8`, a docs-only change on the baseline. See BUILD_LOG.md. One run so far.)*
+- [x] Confirm that the unmodified fork builds successfully. *(CI #1 and Build #1 both succeeded on `cb5b6e8`, a docs-only change on the baseline. See BUILD_LOG.md. CI #2 and Build #2 also passed on `1b45b63`.)*
 - [x] Set up or repair GitHub Actions so every push/PR can compile the plugin and run available tests. *(Upstream's `ci.yml` and `nightbeam-build.yml` work on the fork as shipped; no repair was needed. The pull-request trigger has not been exercised yet.)*
 - [x] Make the first small commit containing only the fork/build/CI foundation and relevant documentation.
 
@@ -69,9 +69,9 @@ Follow these phases in order. Do not jump to optional features while an earlier 
 
 This is the most important technical foundation. Design it before adding lots of commands.
 
-- [ ] Review the current balance and transaction database schema.
-- [ ] Design currency-aware accounts so every balance belongs to a distinct currency ID.
-- [ ] Use exact decimal/integer-based arithmetic; do not store currency balances using floating-point arithmetic.
+- [x] Review the current balance and transaction database schema. *(Done by reading the code; findings in DESIGN-multicurrency-data.md section 1.)*
+- [ ] Design currency-aware accounts so every balance belongs to a distinct currency ID. *(Drafted in DESIGN-multicurrency-data.md; stays open until you approve it.)*
+- [ ] Use exact decimal/integer-based arithmetic; do not store currency balances using floating-point arithmetic. *(Designed as BIGINT minor units; not implemented.)*
 - [ ] Add safe, versioned database migrations.
 - [ ] Ensure existing DonutShards balances migrate into the default currency without being lost.
 - [ ] Preserve existing transaction history and player data wherever possible.
@@ -214,7 +214,7 @@ Before implementing any of these, check whether the feature is genuinely useful,
 ### Phase 11 — Final release quality
 
 - [ ] Run the full test suite.
-- [ ] Test SQLite and MariaDB/MySQL where supported.
+- [ ] Test SQLite and MariaDB/MySQL where supported. *(Supported databases are SQLite and MariaDB; MySQL is not claimed, see DESIGN-multicurrency-data.md.)*
 - [ ] Test on the documented Paper/Purpur versions.
 - [ ] Check Folia compatibility and thread ownership where supported.
 - [ ] Verify plugin startup, shutdown and missing-optional-dependency behaviour.
@@ -233,7 +233,7 @@ This fork must remain maintainable when the original DonutShards project receive
 - [ ] Keep the original repository as the `upstream` Git remote.
 - [ ] Keep the fork as `origin`.
 - [x] Record the upstream baseline SHA. *(In AUDIT.md.)*
-- [ ] Keep custom multi-currency code separated from original code wherever practical.
+- [ ] Keep custom multi-currency code separated from original code wherever practical. *(Planned in the design: new `currency` package, three upstream files touched.)*
 - [ ] Avoid large unnecessary edits to upstream classes.
 - [ ] Document every upstream file that must be modified for custom functionality.
 - [ ] Add `UPSTREAM_SYNC.md` explaining how to fetch, compare, merge and test upstream changes.
