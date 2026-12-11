@@ -1,5 +1,8 @@
 package com.nightbeam.donutshards.database.migration;
 
+import com.nightbeam.donutshards.database.DatabaseConfig;
+
+import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -8,47 +11,86 @@ import java.sql.Statement;
 import java.util.List;
 
 /**
- * Bootstraps the schema used by DonutShards 2.0.0 and establishes the
- * version-history table used by subsequent, explicit schema migrations.
- *
- * <p>The legacy 2.0.0 schema did not actually create or populate
- * {@code schema_version}; the table is therefore created here for both
- * existing installations and fresh databases.</p>
+ * Boots the legacy 2.0.0 schema as V1 and applies later changes in order.
+ * The legacy version table was not actually created by 2.0.0, so it is
+ * created here when upgrading existing installations.
  */
 public final class SchemaMigrationRunner {
     public static final int LEGACY_BASELINE_VERSION = 1;
+    public static final int CURRENT_SCHEMA_VERSION = 2;
     private static final String LEGACY_BASELINE_CHECKSUM = "legacy-baseline-v1";
 
-    /**
-     * Applies the original idempotent DDL only when no schema version has been
-     * recorded. The version row is written last, so an interrupted bootstrap
-     * can safely be retried: the legacy DDL uses CREATE ... IF NOT EXISTS.
-     */
-    public void applyBaseline(Connection connection, List<String> baselineStatements) throws SQLException {
+    public void migrate(Connection connection, List<String> baselineStatements, DatabaseConfig.Type type,
+                        Path sqliteFile, Path dataFolder) throws SQLException {
         ensureVersionTable(connection);
 
         int currentVersion = currentVersion(connection);
-        if (currentVersion > LEGACY_BASELINE_VERSION) {
+        if (currentVersion > CURRENT_SCHEMA_VERSION) {
             throw new SQLException("Database schema version " + currentVersion
                     + " is newer than the maximum version supported by this DonutShards build ("
-                    + LEGACY_BASELINE_VERSION + "). Refusing to start to protect player data.");
-        }
-        if (currentVersion == LEGACY_BASELINE_VERSION) {
-            return;
+                    + CURRENT_SCHEMA_VERSION + "). Refusing to start to protect player data.");
         }
 
+        if (currentVersion == 0) {
+            applyLegacyBaseline(connection, baselineStatements);
+            recordVersion(connection, LEGACY_BASELINE_VERSION, LEGACY_BASELINE_CHECKSUM);
+            currentVersion = LEGACY_BASELINE_VERSION;
+        }
+
+        if (currentVersion == LEGACY_BASELINE_VERSION) {
+            applyCurrencyMigration(connection, type, sqliteFile, dataFolder);
+            currentVersion = CURRENT_SCHEMA_VERSION;
+        }
+
+        if (currentVersion == CURRENT_SCHEMA_VERSION) {
+            verifyChecksum(connection, CURRENT_SCHEMA_VERSION, CurrencySchemaMigration.checksum());
+        }
+    }
+
+    private void applyLegacyBaseline(Connection connection, List<String> baselineStatements) throws SQLException {
+        // The original DDL is intentionally kept unchanged so old installations are recognized as the V1 schema.
         try (Statement statement = connection.createStatement()) {
             for (String sql : baselineStatements) {
                 statement.executeUpdate(sql);
             }
         }
+    }
 
-        try (PreparedStatement insert = connection.prepareStatement(
-                "INSERT INTO schema_version(version, checksum, applied_at) VALUES(?,?,?)")) {
-            insert.setInt(1, LEGACY_BASELINE_VERSION);
-            insert.setString(2, LEGACY_BASELINE_CHECKSUM);
-            insert.setLong(3, System.currentTimeMillis());
-            insert.executeUpdate();
+    private void applyCurrencyMigration(Connection connection, DatabaseConfig.Type type,
+                                        Path sqliteFile, Path dataFolder) throws SQLException {
+        boolean sqlite = type == DatabaseConfig.Type.SQLITE;
+        boolean previousAutoCommit = connection.getAutoCommit();
+
+        if (sqlite) {
+            if (sqliteFile == null) {
+                throw new SQLException("SQLite migration was selected without a database file path.");
+            }
+            CurrencySchemaMigration.createSqliteBackup(connection, dataFolder);
+            if (!previousAutoCommit) {
+                throw new SQLException("SQLite schema migration requires an auto-commit connection.");
+            }
+            connection.setAutoCommit(false);
+        }
+
+        try {
+            CurrencySchemaMigration.apply(connection, type);
+            recordVersion(connection, CURRENT_SCHEMA_VERSION, CurrencySchemaMigration.checksum());
+            if (sqlite) {
+                connection.commit();
+            }
+        } catch (SQLException | RuntimeException error) {
+            if (sqlite) {
+                try {
+                    connection.rollback();
+                } catch (SQLException rollbackError) {
+                    error.addSuppressed(rollbackError);
+                }
+            }
+            throw error;
+        } finally {
+            if (sqlite) {
+                connection.setAutoCommit(previousAutoCommit);
+            }
         }
     }
 
@@ -68,6 +110,33 @@ public final class SchemaMigrationRunner {
                 throw new SQLException("Could not read the DonutShards schema version.");
             }
             return rows.getInt(1);
+        }
+    }
+
+    private void recordVersion(Connection connection, int version, String checksum) throws SQLException {
+        try (PreparedStatement insert = connection.prepareStatement(
+                "INSERT INTO schema_version(version, checksum, applied_at) VALUES(?,?,?)")) {
+            insert.setInt(1, version);
+            insert.setString(2, checksum);
+            insert.setLong(3, System.currentTimeMillis());
+            insert.executeUpdate();
+        }
+    }
+
+    private void verifyChecksum(Connection connection, int version, String expectedChecksum) throws SQLException {
+        try (PreparedStatement query = connection.prepareStatement(
+                "SELECT checksum FROM schema_version WHERE version=?")) {
+            query.setInt(1, version);
+            try (var rows = query.executeQuery()) {
+                if (!rows.next()) {
+                    throw new SQLException("Database schema version " + version
+                            + " is missing its migration checksum; refusing to start.");
+                }
+                if (!expectedChecksum.equals(rows.getString("checksum"))) {
+                    throw new SQLException("Database schema migration V" + version
+                            + " checksum mismatch. Refusing to start to protect player data.");
+                }
+            }
         }
     }
 }
