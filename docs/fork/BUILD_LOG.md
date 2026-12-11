@@ -43,3 +43,39 @@ Results of builds on this fork, newest last. Each entry names the commit and wha
 - The SQLite legacy fixture checks player balances/totals, transaction rows including a rolled-back row, default-currency
   tags, the generated pre-migration backup and repository reads/writes after migration.
 - Not tested yet: MariaDB integration and a real server database. The fixture is generated and contains no live player data.
+
+
+## 2026-12-11: handoff check and Phase 3 step 1 (currency model and registry)
+
+### Handoff verified against GitHub
+
+- Commits `90e0fdf`, `acc968c`, `2bb74ad` and `7b39892` are on `master`. A fifth commit, `ef8cc4e`, adds
+  `.github/workflows/fork-ci-report.yml`: a fork-only helper that comments an excerpt of the failed log on the commit or
+  pull request. It runs only when `CI` fails and was skipped on the runs checked here.
+- [CI run 48800951150](https://github.com/Darkshinobiiiii/DonutShards/actions/runs/48800951150) is for `7b39892`:
+  Success, 1m 40s, 4 artifacts, 3 smoke jobs completed. The source contains 70 `@Test` methods; per-test results were
+  not read from the run.
+- `SchemaMigrationRunner`, `CurrencySchemaMigration` and `TransactionRepository` were read and match the description
+  above. Loose ends found, none blocking Phase 3:
+  1. On SQLite a backup file is also created for a fresh, empty database.
+  2. A replayed transfer still reports tax 0 and the total debit as the amount.
+  3. An `ArithmeticException` inside a ledger operation is wrapped and then cast to `SQLException`, which turns it into a
+     `ClassCastException` (inherited from upstream). To be fixed when the repository becomes currency-aware.
+  4. The V2 checksum hashes a text descriptor, not the SQL, so the descriptor must be edited by hand if V2 ever changes.
+  5. MariaDB is still untested.
+
+### Step 1: `Currency`, `CurrencyId`, `CurrencyRegistry`
+
+- Commit `2415224` adds the `currency` package: validated namespaced ids (`namespace:key`, lowercase, up to 64
+  characters), a `Currency` record with names, symbol, decimals (0 to 8), starting and maximum balance in exact minor
+  units, `BigDecimal` conversion that throws instead of rounding, and a thread-safe registry that rejects duplicate ids
+  and keeps `donutshards:shards` as the enabled, 0-decimal default.
+- `CurrencyRegistryTest` adds 9 tests (registry, id validation, duplicates, default rules, exact conversion, settings validation).
+- Not wired into the database, the ledger or the configuration yet.
+
+| Workflow | Run | Result | Duration |
+|----------|-----|--------|----------|
+| `CI` (`ci.yml`) | [#9](https://github.com/Darkshinobiiiii/DonutShards/actions/runs/48894467213) | Success (4 artifacts, 3 smoke jobs completed) | 1m 43s |
+| `Build` (`nightbeam-build.yml`) | [#9](https://github.com/Darkshinobiiiii/DonutShards/actions/runs/48894467136) | Success | 1m 26s |
+
+- Both workflows run the Gradle tests, so the new tests compiled and passed; the run pages do not show a test count.
