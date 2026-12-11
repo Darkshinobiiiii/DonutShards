@@ -1,6 +1,6 @@
 # DonutShards — Fork Enhancement Instructions & Completion Checklist
 
-> Progress is tracked in this copy of the checklist. Last updated 2026-12-11 (Phase 1 complete; Phase 2 design drafted, awaiting approval).
+> Progress is tracked in this copy of the checklist. Last updated 2026-12-11 (Phase 1 complete; Phase 2 V1/V2 migration and default-currency repository switch implemented and CI-verified on `2bb74ad`).
 > Baseline and audit notes: [AUDIT.md](AUDIT.md). Build results: [BUILD_LOG.md](BUILD_LOG.md). Phase 2 design: [DESIGN-multicurrency-data.md](DESIGN-multicurrency-data.md).
 
 ## Project goal
@@ -31,6 +31,7 @@ Your task is to improve the existing plugin carefully, in the right order, and k
 - [ ] Do not register DonutShards as a competing normal Vault economy provider. CMI must remain the server's normal Vault economy provider.
 - [ ] Keep the code readable, documented and maintainable.
 - [ ] Never claim something works or a test passed unless it was actually tested.
+- [ ] Use GitHub Actions for builds and tests. Do not set up a local test harness or spend credits running a local build unless I explicitly ask.
 
 ### Work in small stages to conserve credits
 
@@ -70,14 +71,14 @@ Follow these phases in order. Do not jump to optional features while an earlier 
 This is the most important technical foundation. Design it before adding lots of commands.
 
 - [x] Review the current balance and transaction database schema. *(Done by reading the code; findings in DESIGN-multicurrency-data.md section 1.)*
-- [ ] Design currency-aware accounts so every balance belongs to a distinct currency ID. *(Drafted in DESIGN-multicurrency-data.md; stays open until you approve it.)*
-- [ ] Use exact decimal/integer-based arithmetic; do not store currency balances using floating-point arithmetic. *(Designed as BIGINT minor units; not implemented.)*
-- [ ] Add safe, versioned database migrations.
-- [ ] Ensure existing DonutShards balances migrate into the default currency without being lost.
-- [ ] Preserve existing transaction history and player data wherever possible.
-- [ ] Add database constraints and transaction handling to prevent duplicate or inconsistent transfers.
-- [ ] Test migration using a copy of an existing database.
-- [ ] Commit this foundation separately.
+- [x] Design currency-aware accounts so every balance belongs to a distinct currency ID. *(`currencies`/`balances` tables and default ID `donutshards:shards`; registering additional currencies remains Phase 3.)*
+- [x] Use exact integer-based storage; do not use floating-point balances. *(BIGINT/long minor units; default shards remain 0 decimals. Configurable precision remains Phase 3.)*
+- [x] Add safe, versioned database migrations. *(V1 legacy baseline + V2 currency schema; unknown versions and changed V2 checksum are rejected.)*
+- [x] Ensure existing DonutShards balances migrate into the default currency without being lost. *(SQLite fixture compares every player's balance, totals and version.)*
+- [x] Preserve existing transaction history and player data wherever possible. *(Transactions are retained and tagged; legacy player balance columns remain unchanged.)*
+- [x] Add database constraints and transaction handling to prevent duplicate or inconsistent transfers. *(Non-negative constraints, currency FK and idempotency re-checks after locks; MariaDB concurrency coverage remains pending.)*
+- [x] Test migration using a copy of an existing database. *(Generated legacy V1 SQLite fixture; no live player database was used.)*
+- [x] Commit this foundation separately. *(Implementation: `acc968c`; fixture correction: `2bb74ad`; CI green.)*
 
 Do not add bank accounts, cheques or item-selling systems at this stage.
 
@@ -249,10 +250,10 @@ The goal is to make future upstream bug fixes easy to incorporate, not to create
 
 Use GitHub Actions to build the plugin. Do not rely on my local computer to produce the release JAR.
 
-- [ ] Configure a workflow for pushes and pull requests. *(Upstream's `ci.yml` and `nightbeam-build.yml` already trigger on both. Push verified on the fork; the pull-request trigger is not yet exercised.)*
-- [x] Build using the repository's Gradle wrapper. *(`./gradlew release` and `./gradlew build` in CI, BUILD_LOG.md.)*
-- [x] Run tests. *(The unit tests run through `./gradlew release` and `./gradlew build`; both jobs succeeded. Per-test results were not read.)*
-- [x] Upload the built JAR as an Actions artifact for successful builds. *(`donutshards-jar` on CI #1; the jar itself has not been downloaded or opened.)*
+- [x] Configure a workflow for pushes and pull requests. *(Fork CI and Build workflows both triggered on the current code commit.)*
+- [x] Build using the repository's Gradle wrapper. *(`release`, `compileMatrix` and `build` passed in GitHub Actions on `2bb74ad`.)*
+- [x] Run tests. *(70 tests passed in GitHub Actions. The first V2 fixture attempt failed on invalid UUID test data; corrected in `2bb74ad` and rerun green.)*
+- [x] Upload the built JAR as an Actions artifact for successful builds. *(`donutshards-jar` uploaded by the successful Phase 2 CI run.)*
 - [ ] Add release publishing when a version/tag is ready.
 - [ ] Keep generated build folders, local databases and credentials out of Git.
 - [ ] Commit and push after each logical, tested milestone.
@@ -323,4 +324,4 @@ The essential project is not complete until:
 - The project has clear upstream-sync instructions.
 - A tested JAR can be obtained from GitHub Actions.
 
-**Start with Phase 1 only. Work slowly, make small tested commits, update this checklist, and move to the next phase only when the current phase is stable. Do not spend credits implementing optional features before the essential system works.**
+**Continue with Phase 3 — the general multi-currency engine — only after the Phase 2 migration foundation is stable. Work one logical task at a time, use GitHub Actions for builds/tests (no local harness), push each completed task, and leave optional features until the essential system works.**

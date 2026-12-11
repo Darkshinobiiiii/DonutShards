@@ -22,3 +22,24 @@ Results of builds on this fork, newest last. Each entry names the commit and wha
   (`checkout@v4`, `setup-java@v4`, `setup-node@v4`, `upload-artifact@v4`, `setup-gradle@v4`) are deprecated. They do not
   fail the build. Upgrading those versions is optional and is left for a later cleanup.
 - The `pull_request` trigger has not been exercised on the fork yet.
+
+
+## 2026-12-11: Phase 2 V1/V2 migration and default-currency repository
+
+- Commits: `90e0fdf` introduced V1 schema-version tracking; `acc968c` added V2 currency tables and switched the
+  repository to the default currency; `2bb74ad` corrected invalid UUIDs in the generated legacy fixture after the
+  first V2 CI run identified the test-fixture issue.
+- The first run on `acc968c` failed one test because fixture transaction IDs were not valid UUIDs. The fixture was
+  corrected in `2bb74ad`; production code was not weakened to accept invalid IDs.
+
+| Workflow | Run | Result |
+|----------|-----|--------|
+| `CI` (`ci.yml`) | [Phase 2 CI](https://github.com/Darkshinobiiiii/DonutShards/actions/runs/48799715497) | Success |
+| `Build` (`nightbeam-build.yml`) | [Phase 2 Build](https://github.com/Darkshinobiiiii/DonutShards/actions/runs/48799715130) | Success |
+
+- CI: 70 tests passed; release packaging, the Paper compile matrix (1.21.1, 26.1.2, 26.2 and 26.3), plugin metadata
+  checks, publishing-script tests and artifact upload all passed.
+- Smoke boots passed on Paper 1.20.1, Paper 26.3 and Folia latest.
+- The SQLite legacy fixture checks player balances/totals, transaction rows including a rolled-back row, default-currency
+  tags, the generated pre-migration backup and repository reads/writes after migration.
+- Not tested yet: MariaDB integration and a real server database. The fixture is generated and contains no live player data.

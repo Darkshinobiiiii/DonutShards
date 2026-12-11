@@ -1,7 +1,6 @@
 # Multi-currency data design (Phase 2)
 
-Status: **draft for review, 2026-12-11. No code has changed.** Nothing below is implemented or tested yet; the
-migration code starts only after this design is approved.
+Status: **V1/V2 migration and default shard ledger implemented and CI-verified on 2026-12-11.** See the implementation status at the end of this document. Additional currencies, configurable decimal precision, currency registry/API, MariaDB integration tests and concurrency tests remain pending.
 
 ## 1. The data layer today (from reading the code)
 
@@ -9,14 +8,16 @@ migration code starts only after this design is approved.
   Everything else reaches the database through `TransactionService`, which also keeps a one-number-per-player balance cache.
 - Tables the code actually uses: `players`, `transactions`, `shop_limits`. Created on every start but never read or
   written by any code: `purchases`, `reward_history`, `afk_sessions`, `audit_logs`, `permission_grants`,
-  `network_fingerprints`, `schema_version`. The columns `players.last_reward`, `reward_streak` and `afk_seconds` are never
-  written (`statistics()` reads two of them, so they are always 0).
+  `network_fingerprints`. The original 2.0.0 `DatabaseManager` did **not** create a database `schema_version` table;
+  `database.yml` has a similarly named config key, but that is not a migration ledger. The columns `players.last_reward`,
+  `reward_streak` and `afk_seconds` are not updated by the feature code.
 - Amounts are `BIGINT` whole shards, guarded with `Math.*Exact`. `maximum-balance` (default 9,000,000,000,000,000) is one
   global number.
 - Each mutation or transfer is one database transaction. MariaDB uses `SELECT ... FOR UPDATE` and a transfer locks the
   two rows in UUID order. SQLite uses a pool of one connection. `transactions.idempotency_key` is `UNIQUE` and is looked
   up before applying.
-- `DatabaseManager.migrate()` only runs the `CREATE ... IF NOT EXISTS` list on every start. `schema_version` is never written.
+- The original `DatabaseManager.migrate()` only ran its `CREATE ... IF NOT EXISTS` list on every start. It did not
+  create or record a database schema version. The fork now establishes V1 and V2 markers.
 - `transactions.rolled_back` is written as 0 and never changed. There is no rollback today.
 - Every install that runs 2.0.0 has this schema because it is created on start. Upstream's 1.5.2 upgrade QA builds the
   same tables, so the current DDL is the baseline.
@@ -40,7 +41,7 @@ migration code starts only after this design is approved.
 | D4 | **The config file owns names, symbols and formats. The database pins `id` and `decimals` the first time a currency is seen.** If the config later says a different `decimals`, startup refuses with a clear message, so stored integers can never be silently re-scaled. |
 | D5 | **Legacy columns stay.** `players.balance`, `total_earned` and `total_spent` are left untouched after migration and no longer written (no dual writing, one source of truth). Consequence: downgrading to an older jar is not supported, because it would read stale balances. The new jar refuses to start if the database version is newer than it knows. |
 | D6 | **Code layout:** new package `com.nightbeam.donutshards.currency` and `database/migration`. `TransactionRepository` keeps its public methods and delegates to the new ledger with the default currency, so `TransactionService`, the API, PlaceholderAPI, the shop and rewards keep working unchanged for now. |
-| D7 | **Versioned migrations** using the existing `schema_version` table (see section 4). |
+| D7 | **Versioned migrations** using a `schema_version` table created by the fork. The original 2.0.0 code did not create it. |
 | D8 | **Constraints in the database,** not only in code (section 3). |
 | D9 | **Starting balance** (Phase 3): when an account is first created with a non-zero starting balance, it is written as a ledger row so history adds up. The default currency starts at 0, so nothing is written for it. |
 | D10 | **Rollback links, offline-payment notifications and payment preferences** need their own columns and tables. They arrive as later migrations (V3 and up) when those features are built, not now. |
@@ -127,3 +128,29 @@ CREATE INDEX IF NOT EXISTS idx_transactions_player_currency_time
 2. Add a MariaDB service container job to CI, used for tests only. Without it, MariaDB behaviour stays untested until Phase 11.
 3. Optional: a copy of your real DonutShards database (the SQLite file) would let me run the migration against real data
    in a test. If you do not use DonutShards yet, the generated fixture covers the check. I would not commit anyone's player data.
+
+
+## 8. Implementation status (verified 2026-12-11)
+
+The V1/V2 migration and default-currency repository switch are implemented in the fork.
+
+- The legacy schema is recorded as V1; V2 creates `currencies` and `balances`, adds `transactions.currency_id`,
+  and inserts the default `donutshards:shards` currency with 0 decimals.
+- SQLite creates a consistent pre-migration backup with `VACUUM INTO`. Schema/data/version changes run in a
+  transaction. MariaDB DDL is handled as restartable steps; MariaDB backup is not automated.
+- The migration copies each player's balance, earned/spent totals and version, retains legacy player columns,
+  preserves existing transaction rows, and verifies aggregate totals plus each player's values before recording V2.
+- The V2 SHA-256 checksum is checked on later startup. Unknown future schema versions and changed checksums stop startup.
+- `TransactionRepository` reads and writes the default currency table. New transactions and history queries use
+  `donutshards:shards`; existing method signatures are retained.
+- SQLite migration fixtures, existing repository tests and CI passed on
+  [`2bb74ad`](https://github.com/Darkshinobiiiii/DonutShards/commit/2bb74ad0885fc5208c0d3e46bbd1c2bc4f59ca27):
+  70 tests, Paper compile matrix, release packaging, and smoke boots on Paper 1.20.1, Paper 26.3 and Folia latest.
+- The first V2 CI attempt failed because the generated test fixture used non-UUID transaction IDs. The fixture was
+  corrected in a test-only commit; production code was not weakened to accept invalid IDs.
+
+Still pending: MariaDB service-container/integration coverage; concurrent idempotency tests; a real server database
+migration test (no live database was supplied); the full multi-currency registry, additional currencies, configurable
+decimal precision and currency-selecting public API (Phase 3). Downgrading to the original 2.0.0 jar after V2 is
+unsupported because that jar reads the retained but no-longer-updated legacy balance columns. CMI remains the normal
+Vault provider; DonutShards does not register as a competing Vault Economy provider.
