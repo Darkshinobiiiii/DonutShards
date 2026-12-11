@@ -1,7 +1,7 @@
 # DonutShards — Fork Enhancement Instructions & Completion Checklist
 
-> Progress is tracked in this copy of the checklist. Last updated 2026-12-11 (Phase 1 in progress).
-> Baseline and audit notes: [AUDIT.md](AUDIT.md).
+> Progress is tracked in this copy of the checklist. Last updated 2026-12-11 (Phase 1 complete, Phase 2 next).
+> Baseline and audit notes: [AUDIT.md](AUDIT.md). Build results: [BUILD_LOG.md](BUILD_LOG.md).
 
 ## Project goal
 
@@ -55,12 +55,12 @@ Follow these phases in order. Do not jump to optional features while an earlier 
 
 ### Phase 1 — Audit, fork and establish a reliable build
 
-- [x] Inspect the existing source code, commands, configuration, database, API, integrations and tests. *(Survey level, see AUDIT.md. The tests were listed, not run.)*
+- [x] Inspect the existing source code, commands, configuration, database, API, integrations and tests. *(Survey level, see AUDIT.md.)*
 - [x] Identify which features already exist so they are extended rather than duplicated.
 - [x] Create the genuine GitHub fork named DonutShards. *(https://github.com/Darkshinobiiiii/DonutShards)*
 - [x] Record the upstream repository URL, branch and baseline commit SHA. *(`master`, `32d6321736d40da8988759f42fbd40aa0ae8ff05`)*
-- [ ] Confirm that the unmodified fork builds successfully. *(Open: needs a green Actions run on the fork. Actions must first be enabled on the fork's Actions tab.)*
-- [ ] Set up or repair GitHub Actions so every push/PR can compile the plugin and run available tests. *(Upstream already ships `ci.yml` and `nightbeam-build.yml`; nothing is known to be broken until they run on the fork.)*
+- [x] Confirm that the unmodified fork builds successfully. *(CI #1 and Build #1 both succeeded on `cb5b6e8`, a docs-only change on the baseline. See BUILD_LOG.md. One run so far.)*
+- [x] Set up or repair GitHub Actions so every push/PR can compile the plugin and run available tests. *(Upstream's `ci.yml` and `nightbeam-build.yml` work on the fork as shipped; no repair was needed. The pull-request trigger has not been exercised yet.)*
 - [x] Make the first small commit containing only the fork/build/CI foundation and relevant documentation.
 
 **Do not start adding features until the original fork builds reliably.**
@@ -249,10 +249,10 @@ The goal is to make future upstream bug fixes easy to incorporate, not to create
 
 Use GitHub Actions to build the plugin. Do not rely on my local computer to produce the release JAR.
 
-- [ ] Configure a workflow for pushes and pull requests. *(Upstream's `ci.yml` and `nightbeam-build.yml` already do; unverified on the fork.)*
-- [ ] Build using the repository's Gradle wrapper.
-- [ ] Run tests.
-- [ ] Upload the built JAR as an Actions artifact for successful builds.
+- [ ] Configure a workflow for pushes and pull requests. *(Upstream's `ci.yml` and `nightbeam-build.yml` already trigger on both. Push verified on the fork; the pull-request trigger is not yet exercised.)*
+- [x] Build using the repository's Gradle wrapper. *(`./gradlew release` and `./gradlew build` in CI, BUILD_LOG.md.)*
+- [x] Run tests. *(The unit tests run through `./gradlew release` and `./gradlew build`; both jobs succeeded. Per-test results were not read.)*
+- [x] Upload the built JAR as an Actions artifact for successful builds. *(`donutshards-jar` on CI #1; the jar itself has not been downloaded or opened.)*
 - [ ] Add release publishing when a version/tag is ready.
 - [ ] Keep generated build folders, local databases and credentials out of Git.
 - [ ] Commit and push after each logical, tested milestone.

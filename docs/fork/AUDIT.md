@@ -27,7 +27,7 @@ When this audit was written the fork's `master` was identical to the baseline co
   26.2 and 26.3.
 - Supported: Paper and Folia 1.20.1 to 26.3 with one jar.
 - Tests: 65 `@Test` methods in 17 files (JUnit 5 and AssertJ), including `TransactionRepositoryTest` and
-  `LedgerFeaturesTest`. Not run for this fork yet.
+  `LedgerFeaturesTest`. They run as part of `./gradlew release` in CI.
 
 ### Existing workflows (`.github/workflows/`)
 
@@ -37,15 +37,14 @@ When this audit was written the fork's `master` was identical to the baseline co
 | `nightbeam-build.yml` | `./gradlew build` on push and pull request |
 | `publish.yml` | Uploads `releases/*.jar` to upstream's CurseForge project on a `v*.*.*` tag or manual dispatch (needs secrets) |
 
-Upstream's own `CI` and `Build` runs for `32d6321` were green on 2026-12-07. That is upstream evidence only; it is not a
-result for this fork.
+Upstream's own `CI` and `Build` runs for `32d6321` were green on 2026-12-07.
 
-## Fork build status: not yet confirmed
+## Fork build status: confirmed 2026-12-11
 
-- It could not be built in the authoring sandbox: Java 21 only (the toolchain needs 25) and no access to the Gradle or Maven hosts.
-- The fork has no Actions runs. GitHub keeps workflows on a new fork disabled until the owner enables them on the
-  repository's Actions tab.
-- Phase 1 stays open until a run of the unmodified code is green on this fork.
+- It cannot be built in the authoring sandbox (Java 21 only, the toolchain needs 25, and the Gradle and Maven hosts are
+  not reachable), so builds are verified through GitHub Actions.
+- With Actions enabled on the fork, `CI` #1 and `Build` #1 both succeeded on commit `cb5b6e8`, a docs-only change on
+  the baseline. Details and links are in [BUILD_LOG.md](BUILD_LOG.md).
 
 ## What already exists (extend, do not duplicate)
 
@@ -78,4 +77,5 @@ result for this fork.
 
 - `publish.yml` is wired to upstream's CurseForge project. Without secrets it should fail, but it still runs on a
   `v*.*.*` tag. Decide in the release phase whether to disable it on this fork or replace it with GitHub Releases.
-- Upstream's workflows use `actions/checkout@v4` and `v5` side by side; leave them alone unless a run shows a problem.
+- The workflows use deprecated Node 20 based action versions (`checkout@v4`, `setup-java@v4` and others). GitHub warns
+  about them; builds still pass. Upgrade them only as a separate, small cleanup commit.
