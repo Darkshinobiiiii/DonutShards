@@ -1,5 +1,6 @@
 package com.nightbeam.donutshards.database;
 
+import com.nightbeam.donutshards.database.migration.SchemaMigrationRunner;
 import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
 import java.nio.file.Path;
@@ -24,15 +25,21 @@ public final class DatabaseManager implements AutoCloseable {
     public <T> T transaction(Function<Connection,T> work) throws SQLException {
         try (var c = connection()) { c.setAutoCommit(false); try { var value = work.apply(c); c.commit(); return value; } catch (RuntimeException e) { c.rollback(); throw e; } finally { c.setAutoCommit(true); } }
     }
+
+    /**
+     * Creates the legacy schema once and records it as version 1. Later schema
+     * changes are applied by explicit, versioned migrations rather than by
+     * replaying the original CREATE TABLE statements on every startup.
+     */
     public void migrate() throws SQLException {
-        try (var c = connection(); var statement = c.createStatement()) {
-            for (var sql : migrations()) statement.executeUpdate(sql);
+        try (var c = connection()) {
+            new SchemaMigrationRunner().applyBaseline(c, migrations());
         }
     }
+
     private List<String> migrations() {
         var auto = type == DatabaseConfig.Type.SQLITE ? "INTEGER PRIMARY KEY AUTOINCREMENT" : "BIGINT PRIMARY KEY AUTO_INCREMENT";
         return List.of(
-            "CREATE TABLE IF NOT EXISTS schema_version (version INTEGER PRIMARY KEY, checksum VARCHAR(64) NOT NULL, applied_at BIGINT NOT NULL)",
             "CREATE TABLE IF NOT EXISTS players (uuid VARCHAR(36) PRIMARY KEY, last_name VARCHAR(16), balance BIGINT NOT NULL DEFAULT 0, total_earned BIGINT NOT NULL DEFAULT 0, total_spent BIGINT NOT NULL DEFAULT 0, last_reward BIGINT NOT NULL DEFAULT 0, reward_streak INTEGER NOT NULL DEFAULT 0, afk_seconds BIGINT NOT NULL DEFAULT 0, version BIGINT NOT NULL DEFAULT 0)",
             "CREATE TABLE IF NOT EXISTS transactions (id VARCHAR(36) PRIMARY KEY, correlation_id VARCHAR(36) NOT NULL, player_uuid VARCHAR(36) NOT NULL, related_uuid VARCHAR(36), type VARCHAR(32) NOT NULL, amount BIGINT NOT NULL, previous_balance BIGINT NOT NULL, new_balance BIGINT NOT NULL, source VARCHAR(128) NOT NULL, created_at BIGINT NOT NULL, server_id VARCHAR(64) NOT NULL, administrator_uuid VARCHAR(36), metadata TEXT NOT NULL, idempotency_key VARCHAR(128) NOT NULL UNIQUE, rolled_back INTEGER NOT NULL DEFAULT 0)",
             "CREATE INDEX IF NOT EXISTS idx_transactions_player_time ON transactions(player_uuid, created_at)",
