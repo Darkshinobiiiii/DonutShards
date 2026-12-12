@@ -94,11 +94,6 @@ public final class DonutShardsPlugin extends JavaPlugin {
                 getLogger().warning("Currency " + id + " is in the database but not in config.yml. Its balances are kept"
                         + " but cannot be used until it is configured again.");
             }
-            for (var currency : currencies.all()) {
-                if (currency.startingBalance() > 0) {
-                    getLogger().warning("Currency " + currency.id() + ": starting-balance is not applied to new accounts yet.");
-                }
-            }
             var repository = new TransactionRepository(database, config.getString("server-id", "server-1"), currencies);
             var tx = new TransactionService(repository, scheduler);
             messages = new MessageService();
