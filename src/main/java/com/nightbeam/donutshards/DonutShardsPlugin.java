@@ -6,6 +6,9 @@ import com.nightbeam.donutshards.board.BoardService;
 import com.nightbeam.donutshards.booster.BoosterService;
 import com.nightbeam.donutshards.command.CommandRouter;
 import com.nightbeam.donutshards.config.YamlKeyMerger;
+import com.nightbeam.donutshards.currency.CurrencyConfig;
+import com.nightbeam.donutshards.currency.CurrencyConflictException;
+import com.nightbeam.donutshards.currency.CurrencyStore;
 import com.nightbeam.donutshards.database.DatabaseConfig;
 import com.nightbeam.donutshards.database.DatabaseManager;
 import com.nightbeam.donutshards.gui.LeaderboardGui;
@@ -74,6 +77,8 @@ public final class DonutShardsPlugin extends JavaPlugin {
             YamlKeyMerger.mergeAll(this);
             var config = loadConfig();
             applyConfig(config);
+            // Read before the database is touched, so a mistake in the list stops startup early.
+            var currencies = CurrencyConfig.load(config);
             var db = YamlConfiguration.loadConfiguration(new File(getDataFolder(), "database.yml"));
             var type = DatabaseConfig.Type.valueOf(db.getString("type", "SQLITE").toUpperCase());
             var databaseConfig = new DatabaseConfig(type, db.getString("sqlite-file", "donutshards.db"), db.getString("host", "127.0.0.1"),
@@ -85,7 +90,16 @@ public final class DonutShardsPlugin extends JavaPlugin {
                 database.close();
                 return;
             }
-            var repository = new TransactionRepository(database, config.getString("server-id", "server-1"), config.getLong("maximum-balance", 9_000_000_000_000_000L));
+            for (var id : new CurrencyStore(database).sync(currencies.all())) {
+                getLogger().warning("Currency " + id + " is in the database but not in config.yml. Its balances are kept"
+                        + " but cannot be used until it is configured again.");
+            }
+            for (var currency : currencies.all()) {
+                if (currency.startingBalance() > 0) {
+                    getLogger().warning("Currency " + currency.id() + ": starting-balance is not applied to new accounts yet.");
+                }
+            }
+            var repository = new TransactionRepository(database, config.getString("server-id", "server-1"), currencies);
             var tx = new TransactionService(repository, scheduler);
             messages = new MessageService();
             messages.load(new File(getDataFolder(), "messages.yml"));
@@ -154,6 +168,8 @@ public final class DonutShardsPlugin extends JavaPlugin {
                 boards.start();
                 getLogger().info("Database connected and DonutShards is ready.");
             });
+        } catch (CurrencyConflictException conflict) {
+            getLogger().severe("DonutShards could not initialize; commands remain unavailable. " + conflict.getMessage());
         } catch (Throwable error) {
             getLogger().log(Level.SEVERE, "DonutShards could not initialize; commands remain unavailable.", error);
         }
