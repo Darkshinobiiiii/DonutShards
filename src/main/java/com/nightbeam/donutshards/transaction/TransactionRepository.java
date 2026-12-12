@@ -18,6 +18,8 @@ import java.util.*;
  * All ledger SQL. Every operation works on one currency; the methods without a currency argument use the default
  * shard currency so existing callers keep working. Currencies must be stored first (see
  * {@link com.nightbeam.donutshards.currency.CurrencyStore#sync}) because accounts reference the {@code currencies} table.
+ * An account is created the first time a player is read or changed in a currency and starts with that currency's
+ * starting balance, recorded as a {@code STARTING_BALANCE} ledger row.
  *
  * <p>Failure results use these reasons: {@code insufficient_balance}, {@code balance_limit}, {@code invalid_amount},
  * {@code invalid_transfer}, {@code limit_reached}, {@code currency_disabled} and {@code idempotency_key_reused}.
@@ -90,8 +92,8 @@ public final class TransactionRepository {
 
     /** Records the player's current name (shown by leaderboards and history). */
     public void touch(UUID player, String name) throws SQLException {
+        ensureAccount(player, CurrencyId.DEFAULT);
         try (var connection = database.connection()) {
-            ensure(connection, player, CurrencyId.DEFAULT);
             try (var query = connection.prepareStatement("UPDATE players SET last_name=? WHERE uuid=?")) {
                 query.setString(1, name);
                 query.setString(2, player.toString());
@@ -120,16 +122,16 @@ public final class TransactionRepository {
 
     public long balance(UUID player, String currencyId) throws SQLException {
         currencies.require(currencyId);
+        ensureAccount(player, currencyId);
         try (var connection = database.connection()) {
-            ensure(connection, player, currencyId);
             return balance(connection, player, currencyId, false);
         }
     }
 
     public PlayerStatistics statistics(UUID player, String currencyId) throws SQLException {
         currencies.require(currencyId);
+        ensureAccount(player, currencyId);
         try (var connection = database.connection()) {
-            ensure(connection, player, currencyId);
             try (var query = connection.prepareStatement("""
                     SELECT b.balance, b.total_earned, b.total_spent, p.afk_seconds, p.reward_streak
                     FROM players p
@@ -344,10 +346,12 @@ public final class TransactionRepository {
                         return old;
                     }
 
-                    ensure(connection, from, currencyId);
-                    ensure(connection, to, currencyId);
                     var ordered = new UUID[]{from, to};
                     Arrays.sort(ordered, Comparator.comparing(UUID::toString));
+                    // Created in a fixed order so two opposite transfers between new accounts cannot deadlock.
+                    for (var id : ordered) {
+                        ensure(connection, id, currencyId);
+                    }
                     var balances = new HashMap<UUID, Long>();
                     for (var id : ordered) {
                         balances.put(id, balance(connection, id, currencyId, true));
@@ -434,6 +438,46 @@ public final class TransactionRepository {
         return new TransferResult(true, "ok", transaction.correlationId(), received, debit - received);
     }
 
+    /**
+     * Makes sure the account exists before a read. Creating it is its own short SQL transaction, so the account and
+     * its starting balance appear together or not at all. It must not be called while holding another connection
+     * (the SQLite pool has one).
+     */
+    private void ensureAccount(UUID player, String currencyId) throws SQLException {
+        if (accountExists(player, currencyId)) {
+            return;
+        }
+        try {
+            database.transaction(connection -> {
+                try {
+                    ensure(connection, player, currencyId);
+                    return Boolean.TRUE;
+                } catch (SQLException error) {
+                    throw new StorageFailure(error);
+                }
+            });
+        } catch (StorageFailure error) {
+            throw (SQLException) error.getCause();
+        }
+    }
+
+    private boolean accountExists(UUID player, String currencyId) throws SQLException {
+        try (var connection = database.connection();
+             var query = connection.prepareStatement(
+                     "SELECT 1 FROM balances WHERE player_uuid=? AND currency_id=?")) {
+            query.setString(1, player.toString());
+            query.setString(2, currencyId);
+            try (var rows = query.executeQuery()) {
+                return rows.next();
+            }
+        }
+    }
+
+    /**
+     * Creates the player row and the account for one currency on the given connection. A newly created account is
+     * credited with the currency's starting balance by a {@code STARTING_BALANCE} ledger row, so the history always
+     * adds up to the balance. This happens once per player and currency, even if the currency is disabled.
+     */
     private void ensure(Connection connection, UUID player, String currencyId) throws SQLException {
         var insertPrefix = database.type() == DatabaseConfig.Type.SQLITE ? "INSERT OR IGNORE" : "INSERT IGNORE";
         try (var insertPlayer = connection.prepareStatement(insertPrefix
@@ -441,12 +485,24 @@ public final class TransactionRepository {
             insertPlayer.setString(1, player.toString());
             insertPlayer.executeUpdate();
         }
+        boolean created;
         try (var insertBalance = connection.prepareStatement(insertPrefix
                 + " INTO balances(player_uuid, currency_id, balance, total_earned, total_spent, version) "
                 + "VALUES(?,?,0,0,0,0)")) {
             insertBalance.setString(1, player.toString());
             insertBalance.setString(2, currencyId);
-            insertBalance.executeUpdate();
+            created = insertBalance.executeUpdate() == 1;
+        }
+        if (!created) {
+            return;
+        }
+        var starting = currencies.require(currencyId).startingBalance();
+        if (starting > 0) {
+            update(connection, player, currencyId, starting, starting);
+            var context = new MutationContext(TransactionType.STARTING_BALANCE, "starting-balance", null,
+                    "starting-balance:" + currencyId + ":" + player, Map.of());
+            create(connection, UUID.randomUUID(), UUID.randomUUID(), player, null, currencyId,
+                    TransactionType.STARTING_BALANCE, starting, 0L, starting, context);
         }
     }
 
