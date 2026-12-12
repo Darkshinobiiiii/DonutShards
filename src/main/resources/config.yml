@@ -4,7 +4,8 @@ server-id: "server-1"
 maximum-balance: 9000000000000000
 # Extra currencies next to the built-in donutshards:shards. Changes need a restart.
 # Amounts are in whole units (12.50, not 1250). A currency's decimals (0-8) cannot change once it has been stored.
-# starting-balance is read but not yet given to new accounts.
+# starting-balance is credited once, when a player's account in that currency is first created (history type
+# STARTING_BALANCE). It does not change accounts that already exist. Shards always start at 0.
 # Example (replace the [] below):
 # currencies:
 #   - id: "donutshards:tokens"
