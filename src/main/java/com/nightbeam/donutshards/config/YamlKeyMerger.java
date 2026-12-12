@@ -1,13 +1,16 @@
 package com.nightbeam.donutshards.config;
 
 import org.bukkit.configuration.ConfigurationSection;
+import org.bukkit.configuration.InvalidConfigurationException;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.plugin.Plugin;
 
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStreamReader;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.logging.Level;
 
@@ -25,13 +28,28 @@ public final class YamlKeyMerger {
     private YamlKeyMerger() {
     }
 
+    /**
+     * Adds missing keys to every managed file.
+     *
+     * @throws IllegalStateException if a file is not valid YAML or cannot be read. It is left exactly as it is, and the
+     *                               caller must not carry on with the empty settings it would otherwise load as.
+     */
     public static void mergeAll(Plugin plugin) {
+        var unreadable = new ArrayList<String>();
         for (var file : MANAGED_FILES) {
-            merge(plugin, file);
+            try {
+                merge(plugin, file);
+            } catch (IOException | InvalidConfigurationException error) {
+                plugin.getLogger().severe(file + " could not be read and was left unchanged: " + error.getMessage());
+                unreadable.add(file);
+            }
+        }
+        if (!unreadable.isEmpty()) {
+            throw new IllegalStateException("Fix the YAML in " + String.join(", ", unreadable) + " and try again.");
         }
     }
 
-    public static void merge(Plugin plugin, String filename) {
+    public static void merge(Plugin plugin, String filename) throws IOException, InvalidConfigurationException {
         var dataFile = new File(plugin.getDataFolder(), filename);
         var defaults = loadDefault(plugin, filename);
         if (defaults == null || defaults.getKeys(false).isEmpty()) {
@@ -41,12 +59,24 @@ public final class YamlKeyMerger {
             plugin.saveResource(filename, false);
             return;
         }
-        var existing = YamlConfiguration.loadConfiguration(dataFile);
+        try {
+            mergeFile(dataFile, filename, defaults);
+        } catch (UncheckedIOException error) {
+            plugin.getLogger().log(Level.WARNING, "Could not save merged " + filename, error.getCause());
+        }
+    }
+
+    /** Merges into an existing file. Nothing is written if the file cannot be read. */
+    static void mergeFile(File file, String filename, ConfigurationSection defaults)
+            throws IOException, InvalidConfigurationException {
+        // Not loadConfiguration: it returns an empty config for a broken file, which would then be saved over it.
+        var existing = new YamlConfiguration();
+        existing.load(file);
         mergeInto(filename, existing, defaults);
         try {
-            existing.save(dataFile);
+            existing.save(file);
         } catch (IOException error) {
-            plugin.getLogger().log(Level.WARNING, "Could not save merged " + filename, error);
+            throw new UncheckedIOException(error);
         }
     }
 
